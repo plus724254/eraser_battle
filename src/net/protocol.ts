@@ -18,6 +18,7 @@ export type NetMessage =
       type: 'room_state';
       roomCode: string;
       maxPlayers: number;
+      arenaId: ArenaId;
       players: PlayerInfo[];
       started: boolean;
     }

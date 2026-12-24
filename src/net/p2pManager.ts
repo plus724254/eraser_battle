@@ -1,4 +1,5 @@
 import Peer, { type DataConnection } from 'peerjs';
+import type { ArenaId } from '../core/arenaCatalog';
 import { PLAYER_COLORS } from '../core/stationeryCatalog';
 import type { PlayerInfo, StationeryBlueprint } from '../core/types';
 import type { NetMessage } from './protocol';
@@ -18,6 +19,7 @@ export interface P2PEvents {
   onRoomState?: (state: {
     roomCode: string;
     maxPlayers: number;
+    arenaId: ArenaId;
     players: PlayerInfo[];
     started: boolean;
   }) => void;
@@ -34,6 +36,7 @@ export class P2PManager {
   public isHost = false;
   public roomCode = '';
   public maxPlayers = 4;
+  public arenaId: ArenaId = 'classic_desk';
   public localPlayerId = '';
   public players: PlayerInfo[] = [];
   public started = false;
@@ -42,11 +45,13 @@ export class P2PManager {
   public createRoom(
     playerName: string,
     blueprint: StationeryBlueprint,
-    maxPlayers = 4
+    maxPlayers = 4,
+    arenaId: ArenaId = 'classic_desk'
   ): Promise<string> {
     this.destroy();
     this.isHost = true;
     this.maxPlayers = Math.max(2, Math.min(4, maxPlayers));
+    this.arenaId = arenaId;
     this.roomCode = generateRoomCode();
     this.started = false;
     const peerId = `${PEER_PREFIX}${this.roomCode}`;
@@ -130,11 +135,13 @@ export class P2PManager {
           if (msg.type === 'room_state') {
             this.roomCode = msg.roomCode;
             this.maxPlayers = msg.maxPlayers;
+            this.arenaId = msg.arenaId;
             this.players = msg.players;
             this.started = msg.started;
             this.events.onRoomState?.({
               roomCode: this.roomCode,
               maxPlayers: this.maxPlayers,
+              arenaId: this.arenaId,
               players: this.players,
               started: this.started,
             });
@@ -256,11 +263,30 @@ export class P2PManager {
     }
   }
 
+  public setArena(arenaId: ArenaId): void {
+    if (!this.isHost) return;
+    this.arenaId = arenaId;
+    this.broadcastRoomState();
+  }
+
+  public returnAllToRoom(): void {
+    if (!this.isHost) return;
+    this.started = false;
+    this.players = this.players.map((p) => ({
+      ...p,
+      eliminated: false,
+      ready: p.isHost ? true : false,
+    }));
+    this.broadcast({ type: 'return_to_room' });
+    this.broadcastRoomState();
+  }
+
   public broadcastRoomState(): void {
     const msg: NetMessage = {
       type: 'room_state',
       roomCode: this.roomCode,
       maxPlayers: this.maxPlayers,
+      arenaId: this.arenaId,
       players: this.players,
       started: this.started,
     };
@@ -272,6 +298,7 @@ export class P2PManager {
     this.events.onRoomState?.({
       roomCode: this.roomCode,
       maxPlayers: this.maxPlayers,
+      arenaId: this.arenaId,
       players: this.players,
       started: this.started,
     });

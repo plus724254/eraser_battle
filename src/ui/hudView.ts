@@ -4,6 +4,7 @@ import { soundFX } from '../game/audio';
 export interface HudCallbacks {
   onToggleTopDown: () => void;
   onRematch: () => void;
+  onReturnToRoom: () => void;
   onOpenWorkshop: () => void;
   onExitToLobby: () => void;
 }
@@ -95,7 +96,14 @@ export function renderHudView(
       <button class="btn btn-paper btn-sm" id="hud-mute-btn">
         ${soundFX.muted ? '🔇' : '🔊'}
       </button>
-      <button class="btn btn-danger btn-sm" id="hud-exit-btn">離開</button>
+      ${
+        hud.mode === 'host'
+          ? '<button class="btn btn-paper btn-sm" id="hud-room-btn">🏠 回房間</button>'
+          : ''
+      }
+      <button class="btn btn-danger btn-sm" id="hud-exit-btn">
+        ${hud.mode === 'solo' ? '離開' : '斷線'}
+      </button>
     </div>
 
     ${
@@ -112,9 +120,16 @@ export function renderHudView(
             ${
               hud.mode !== 'guest'
                 ? '<button class="btn btn-primary" id="go-rematch">🔄 再玩一場</button>'
-                : '<span style="font-size:13px;opacity:0.85;">等待房主再戰...</span>'
+                : '<span style="font-size:13px;opacity:0.85;">等待房主開下一局或回房間...</span>'
             }
-            <button class="btn btn-ghost" id="go-lobby">回首頁</button>
+            ${
+              hud.mode === 'host'
+                ? '<button class="btn btn-green" id="go-return-room">🏠 回房間換文具/關卡</button>'
+                : ''
+            }
+            <button class="btn btn-ghost" id="go-lobby">
+              ${hud.mode === 'solo' ? '回首頁' : '斷線回首頁'}
+            </button>
           </div>
         </div>
       </div>
@@ -133,11 +148,17 @@ export function renderHudView(
   });
 
   container
+    .querySelector('#hud-room-btn')
+    ?.addEventListener('click', callbacks.onReturnToRoom);
+  container
     .querySelector('#hud-exit-btn')
     ?.addEventListener('click', callbacks.onExitToLobby);
   container
     .querySelector('#go-rematch')
     ?.addEventListener('click', callbacks.onRematch);
+  container
+    .querySelector('#go-return-room')
+    ?.addEventListener('click', callbacks.onReturnToRoom);
   container
     .querySelector('#go-lobby')
     ?.addEventListener('click', callbacks.onExitToLobby);

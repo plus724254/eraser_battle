@@ -54,7 +54,9 @@ class DeskBattleApp {
     };
 
     this.p2p.events = {
-      onRoomState: () => {
+      onRoomState: (state) => {
+        this.selectedArenaId = state.arenaId;
+        this.game.setPreviewArena(state.arenaId);
         if (this.screen === 'room') {
           this.renderCurrentScreen();
         }
@@ -63,6 +65,11 @@ class DeskBattleApp {
         if (msg.type === 'start_game' && !this.p2p.isHost) {
           this.screen = 'match';
           this.game.attachGuestSession(this.p2p);
+        } else if (msg.type === 'return_to_room' && !this.p2p.isHost) {
+          this.game.stopMatch();
+          this.screen = 'room';
+          this.renderCurrentScreen();
+          return;
         }
         this.game.handleNetworkMessage(fromId, msg);
       },
@@ -142,7 +149,8 @@ class DeskBattleApp {
               await this.p2p.createRoom(
                 this.playerName || '三年二班小明',
                 this.activeBlueprint,
-                maxPlayers
+                maxPlayers,
+                this.selectedArenaId
               );
               this.busyMessage = null;
               this.screen = 'room';
@@ -209,12 +217,27 @@ class DeskBattleApp {
         {
           roomCode: this.p2p.roomCode,
           maxPlayers: this.p2p.maxPlayers,
+          arenaId: this.p2p.arenaId,
+          activeBlueprint: this.activeBlueprint,
           players: this.p2p.players,
           localPlayerId: this.p2p.localPlayerId,
           isHost: this.p2p.isHost,
           copiedHint: this.copiedHint,
         },
         {
+          onSelectBlueprint: (bp) => {
+            this.activeBlueprint = bp;
+            setActiveBlueprintId(bp.id);
+            this.p2p.updateLocalBlueprint(bp);
+            this.renderCurrentScreen();
+          },
+          onSelectArena: (arenaId) => {
+            if (!this.p2p.isHost) return;
+            this.selectedArenaId = arenaId;
+            this.p2p.setArena(arenaId);
+            this.game.setPreviewArena(arenaId);
+            this.renderCurrentScreen();
+          },
           onOpenWorkshop: () => {
             this.returnScreenFromWorkshop = 'room';
             this.screen = 'workshop';
@@ -229,7 +252,7 @@ class DeskBattleApp {
           onStartMatch: () => {
             if (!this.p2p.isHost) return;
             this.screen = 'match';
-            this.game.startHostMatch(this.p2p, this.selectedArenaId);
+            this.game.startHostMatch(this.p2p, this.p2p.arenaId);
           },
           onLeaveRoom: () => {
             this.p2p.destroy();
@@ -263,8 +286,15 @@ class DeskBattleApp {
               this.selectedArenaId
             );
           } else if (this.lastHud?.mode === 'host') {
-            this.game.startHostMatch(this.p2p, this.selectedArenaId);
+            this.game.startHostMatch(this.p2p, this.p2p.arenaId);
           }
+        },
+        onReturnToRoom: () => {
+          if (!this.p2p.isHost) return;
+          this.game.stopMatch();
+          this.screen = 'room';
+          this.p2p.returnAllToRoom();
+          this.renderCurrentScreen();
         },
         onOpenWorkshop: () => {
           this.game.stopMatch();

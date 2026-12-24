@@ -17,6 +17,8 @@ export interface LobbyCallbacks {
 }
 
 export interface RoomWaitCallbacks {
+  onSelectBlueprint: (blueprint: StationeryBlueprint) => void;
+  onSelectArena: (arenaId: ArenaId) => void;
   onOpenWorkshop: () => void;
   onToggleReady: () => void;
   onStartMatch: () => void;
@@ -263,6 +265,8 @@ export function renderRoomWaitView(
   state: {
     roomCode: string;
     maxPlayers: number;
+    arenaId: ArenaId;
+    activeBlueprint: StationeryBlueprint;
     players: PlayerInfo[];
     localPlayerId: string;
     isHost: boolean;
@@ -273,26 +277,27 @@ export function renderRoomWaitView(
   const local = state.players.find((p) => p.id === state.localPlayerId);
   const allReady =
     state.players.length >= 2 && state.players.every((p) => p.ready);
+  const customList = loadCustomBlueprints();
+  const currentArena =
+    ARENA_LIST.find((a) => a.id === state.arenaId) ?? ARENA_LIST[0];
 
   container.innerHTML = `
     <div class="overlay-center pointer-auto">
-      <div class="blackboard-card lobby-panel" style="width:min(680px, 100%);">
-        <div class="lobby-header">
+      <div class="blackboard-card lobby-panel" style="width:min(820px, 100%);gap:14px;">
+        <div class="lobby-header" style="padding-bottom:10px;">
           <div>
             <h2 class="lobby-title" style="font-size:22px;">🏫 朋友連線房間（${state.players.length}/${state.maxPlayers}）</h2>
-            <p class="lobby-subtitle">複製邀請連結給朋友，2 人以上準備好就能開打</p>
+            <p class="lobby-subtitle">直接在房內換文具、換戰場，完全不用斷線重連！</p>
           </div>
-          <button class="btn btn-ghost btn-sm" id="room-leave">離開</button>
-        </div>
-
-        <div class="room-code-box">
-          <div>
-            <div style="font-size:12px;opacity:0.8;">房號</div>
-            <div class="room-code-text">${state.roomCode}</div>
+          <div style="display:flex;gap:8px;align-items:center;">
+            <span style="font-size:15px;font-weight:900;letter-spacing:3px;color:var(--chalk-yellow);background:rgba(0,0,0,0.25);padding:5px 10px;border-radius:8px;">
+              ${state.roomCode}
+            </span>
+            <button class="btn btn-primary btn-sm" id="room-copy-link">
+              ${state.copiedHint ? '✅ 已複製！' : '🔗 複製連結'}
+            </button>
+            <button class="btn btn-ghost btn-sm" id="room-leave">斷線離開</button>
           </div>
-          <button class="btn btn-primary" id="room-copy-link">
-            ${state.copiedHint ? '✅ 已複製連結！' : '🔗 複製邀請連結'}
-          </button>
         </div>
 
         <div class="player-list">
@@ -301,13 +306,13 @@ export function renderRoomWaitView(
               (p) => `
             <div class="player-card" style="border-left-color:${p.color};">
               <div style="display:flex;justify-content:space-between;align-items:center;">
-                <strong>${p.name} ${p.isHost ? '👑' : ''}</strong>
+                <strong>${p.name} ${p.isHost ? '👑' : ''} ${p.id === state.localPlayerId ? '(你)' : ''}</strong>
                 <span style="font-size:12px;font-weight:700;color:${p.ready ? '#247a4c' : '#b86e1c'};">
-                  ${p.ready ? '✅ 準備好' : '⏳ 等待中'}
+                  ${p.ready ? '✅ 準備好' : '⏳ 挑選中'}
                 </span>
               </div>
               <div style="font-size:12px;color:var(--ink-muted);">
-                ${p.blueprint.name}
+                文具：${p.blueprint.name}
               </div>
             </div>
           `
@@ -315,19 +320,76 @@ export function renderRoomWaitView(
             .join('')}
         </div>
 
-        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
-          <button class="btn btn-paper btn-sm" id="room-open-ws">🔄 更換／綑綁文具</button>
-          <div>
-            ${
-              !state.isHost
-                ? `<button class="btn ${local?.ready ? 'btn-ghost' : 'btn-green'}" id="room-toggle-ready">
-                    ${local?.ready ? '取消準備' : '✅ 我準備好了'}
-                  </button>`
-                : `<button class="btn btn-primary" id="room-start" ${!allReady ? 'disabled' : ''}>
-                    ▶ 開始對戰
-                  </button>`
-            }
+        <div>
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+            <span style="font-size:13.5px;font-weight:700;color:var(--chalk-yellow);">👇 切換你的出戰文具（即時同步）</span>
+            <button class="btn btn-ghost btn-sm" id="room-open-ws">🔗 橡皮筋綑綁（進階）</button>
           </div>
+          <div class="stationery-pick-grid">
+            ${STATIONERY_LIST.map((spec) => {
+              const id = `single-${spec.kind}`;
+              const selected = state.activeBlueprint.id === id;
+              const info = SHORT_TAGS[spec.kind];
+              return `
+                <button class="stationery-card ${selected ? 'selected' : ''}" data-room-pick-kind="${spec.kind}" style="padding:8px;">
+                  <div class="sc-top">
+                    <span class="sc-icon">${info.icon}</span>
+                    <strong>${spec.shortName}</strong>
+                  </div>
+                  <div class="sc-tag" style="min-height:auto;">${info.tag}</div>
+                </button>
+              `;
+            }).join('')}
+          </div>
+          ${
+            customList.length > 0
+              ? `
+            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:8px;">
+              <span style="font-size:12px;opacity:0.85;">我的綑綁改裝：</span>
+              ${customList
+                .map(
+                  (bp) => `
+                <button class="part-chip ${state.activeBlueprint.id === bp.id ? 'selected' : ''}" data-room-pick-custom="${bp.id}">
+                  🔗 ${bp.name}
+                </button>
+              `
+                )
+                .join('')}
+            </div>
+          `
+              : ''
+          }
+        </div>
+
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+          <span style="font-size:13.5px;font-weight:700;color:var(--chalk-yellow);">🏫 戰場：</span>
+          ${
+            state.isHost
+              ? ARENA_LIST.map(
+                  (arena) => `
+                  <button
+                    class="part-chip ${state.arenaId === arena.id ? 'selected' : ''}"
+                    data-room-pick-arena="${arena.id}"
+                  >
+                    ${arena.icon} ${arena.shortName}
+                  </button>
+                `
+                ).join('')
+              : `<span class="part-chip selected">${currentArena.icon} ${currentArena.shortName}</span>`
+          }
+          <span style="font-size:12px;opacity:0.85;">${currentArena.tag}</span>
+        </div>
+
+        <div class="lobby-actions-bar" style="justify-content:flex-end;">
+          ${
+            !state.isHost
+              ? `<button class="btn ${local?.ready ? 'btn-ghost' : 'btn-green'}" id="room-toggle-ready" style="padding:11px 22px;">
+                  ${local?.ready ? '取消準備' : '✅ 我準備好了'}
+                </button>`
+              : `<button class="btn btn-primary" id="room-start" ${!allReady ? 'disabled' : ''} style="padding:11px 24px;font-size:15px;">
+                  ▶ 開始對戰
+                </button>`
+          }
         </div>
       </div>
     </div>
@@ -348,6 +410,34 @@ export function renderRoomWaitView(
   container
     .querySelector('#room-start')
     ?.addEventListener('click', callbacks.onStartMatch);
+
+  container
+    .querySelectorAll<HTMLElement>('[data-room-pick-kind]')
+    .forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const kind = btn.dataset.roomPickKind as StationeryKind;
+        callbacks.onSelectBlueprint(createSingleStationeryBlueprint(kind));
+      });
+    });
+
+  container
+    .querySelectorAll<HTMLElement>('[data-room-pick-custom]')
+    .forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const bp = customList.find(
+          (b) => b.id === btn.dataset.roomPickCustom
+        );
+        if (bp) callbacks.onSelectBlueprint(bp);
+      });
+    });
+
+  container
+    .querySelectorAll<HTMLElement>('[data-room-pick-arena]')
+    .forEach((btn) => {
+      btn.addEventListener('click', () => {
+        callbacks.onSelectArena(btn.dataset.roomPickArena as ArenaId);
+      });
+    });
 }
 
 // 保留引用避免 unused
