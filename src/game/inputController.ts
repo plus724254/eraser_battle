@@ -168,7 +168,8 @@ export class InputController {
           }
         });
 
-        if (bestDist <= 1.35) {
+        const magnetRadius = e.pointerType === 'touch' ? 1.8 : 1.35;
+        if (bestDist <= magnetRadius) {
           worldHitPoint = controllable.meshGroup.localToWorld(
             bestClampedLocal.clone()
           );

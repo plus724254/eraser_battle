@@ -664,3 +664,71 @@ body,
   padding-top: 6px;
   border-top: 2px dashed rgba(255, 248, 225, 0.24);
 }
+
+/* 手機直屏響應式最佳化 */
+@media (max-width: 640px) {
+  .overlay-center {
+    padding: 10px;
+    align-items: flex-start;
+  }
+
+  .lobby-panel {
+    padding: 14px;
+    gap: 12px;
+    margin: auto 0;
+  }
+
+  .lobby-title {
+    font-size: 21px;
+  }
+
+  .stationery-card {
+    padding: 8px 7px;
+    gap: 4px;
+  }
+
+  .sc-top {
+    font-size: 13px;
+  }
+
+  .sc-tag {
+    font-size: 10.5px;
+    min-height: 22px;
+  }
+
+  .hud-top-bar {
+    top: 8px;
+    left: 8px;
+    right: 8px;
+    gap: 6px;
+  }
+
+  .hud-turn-banner {
+    padding: 6px 11px;
+    font-size: 13px;
+  }
+
+  .hud-player-pill {
+    padding: 4px 9px;
+    font-size: 11.5px;
+  }
+
+  .hud-aim-meter {
+    top: 56px;
+    bottom: auto;
+    padding: 7px 12px;
+    min-width: 190px;
+  }
+
+  .hud-bottom-tip {
+    bottom: calc(50px + env(safe-area-inset-bottom, 0px));
+    font-size: 11.5px;
+    padding: 5px 12px;
+  }
+
+  .hud-controls-br {
+    right: 8px;
+    bottom: calc(10px + env(safe-area-inset-bottom, 0px));
+    gap: 6px;
+  }
+}

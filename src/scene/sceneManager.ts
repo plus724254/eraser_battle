@@ -16,6 +16,10 @@ export class SceneManager {
   private readonly currentLookAt = new THREE.Vector3(0, 0, 0.15);
   private overviewOrbitYaw = 0;
 
+  private isPortraitViewport(): boolean {
+    return this.camera.aspect < 0.85;
+  }
+
   constructor(container: HTMLElement) {
     this.scene = new THREE.Scene();
     // 午後陽光台灣教室暖色環境背景
@@ -42,6 +46,10 @@ export class SceneManager {
     this.setupAfternoonClassroomLights();
     this.deskGroup = createClassroomArenaGroup(ARENA_CATALOG[this.arenaId]);
     this.scene.add(this.deskGroup);
+    this.applyOverviewCamera();
+    this.camera.position.copy(this.targetCamPos);
+    this.currentLookAt.copy(this.targetLookAt);
+    this.camera.lookAt(this.currentLookAt);
 
     window.addEventListener('resize', this.handleResize);
   }
@@ -91,8 +99,28 @@ export class SceneManager {
     if (mode === 'overview') {
       this.applyOverviewCamera();
     } else if (mode === 'topdown') {
-      const w = ARENA_CATALOG[this.arenaId].width;
-      this.targetCamPos.set(0, Math.max(10.6, w * 1.12), 0.01);
+      const arena = ARENA_CATALOG[this.arenaId];
+      const portrait = this.isPortraitViewport();
+      const aspect = Math.max(0.4, this.camera.aspect);
+      const vFov = THREE.MathUtils.degToRad(this.camera.fov);
+      const tanHalfV = Math.tan(vFov * 0.5);
+      const tanHalfH = tanHalfV * aspect;
+
+      // 直屏時俯視也自動配合縱向長邊（玩家在下方、對手在上方），確保整張桌完整入鏡！
+      const spanScreenV = (portrait ? arena.width : arena.depth) * 1.18;
+      const spanScreenH = (portrait ? arena.depth : arena.width) * 1.18;
+      const neededHeight = Math.max(
+        spanScreenV / (2 * tanHalfV),
+        spanScreenH / (2 * tanHalfH),
+        9.5
+      );
+
+      if (portrait) {
+        // 稍微從 -X 偏移 0.02 讓 camera.up 自然對齊：-X（玩家1）在畫面下方、+X（對手）在畫面上方
+        this.targetCamPos.set(-0.04, neededHeight, 0);
+      } else {
+        this.targetCamPos.set(0, neededHeight, 0.04);
+      }
       this.targetLookAt.set(0, 0, 0);
     }
   }
@@ -110,14 +138,33 @@ export class SceneManager {
 
   private applyOverviewCamera(): void {
     const arena = ARENA_CATALOG[this.arenaId];
-    const radius = arena.width > 10 ? 8.9 : 7.8;
-    const height = arena.width > 10 ? 6.8 : 6.2;
+    const portrait = this.isPortraitViewport();
+    const aspect = Math.max(0.4, this.camera.aspect);
+    const vFov = THREE.MathUtils.degToRad(this.camera.fov);
+    const tanHalfV = Math.tan(vFov * 0.5);
+    const tanHalfH = tanHalfV * aspect;
+
+    // 手機直屏自動將鏡頭轉 -90°（從 -X 側看向 +X），讓玩家在畫面下方、對手在畫面上方，長條課桌完美填滿直屏！
+    const baseYaw = portrait ? -Math.PI * 0.5 : 0;
+    const totalYaw = baseYaw + this.overviewOrbitYaw;
+
+    const screenWidthSpan = (portrait ? arena.depth : arena.width) * 1.18;
+    const screenDepthSpan = (portrait ? arena.width : arena.depth) * 1.16;
+    const distForWidth = screenWidthSpan / (2 * tanHalfH);
+    const distForDepth = screenDepthSpan / (2 * tanHalfV);
+    const dist = Math.max(9.8, distForWidth * 0.98, distForDepth * 0.94);
+
+    // 俯斜仰角（手機直屏略微抬高仰角並微調視點偏玩家側，讓課桌居中偏上、底部空出大拇指拉弓空間）
+    const elev = portrait ? 0.92 : 0.68;
+    const radius = Math.cos(elev) * dist;
+    const height = Math.sin(elev) * dist;
+
     this.targetCamPos.set(
-      Math.sin(this.overviewOrbitYaw) * radius,
+      Math.sin(totalYaw) * radius + (portrait ? -0.55 : 0),
       height,
-      Math.cos(this.overviewOrbitYaw) * radius
+      Math.cos(totalYaw) * radius
     );
-    this.targetLookAt.set(0, -0.1, 0.1);
+    this.targetLookAt.set(portrait ? -0.55 : 0, -0.1, 0);
   }
 
   /**
@@ -152,13 +199,8 @@ export class SceneManager {
    */
   public setFollowCamera(focusPoint: THREE.Vector3): void {
     this.cameraMode = 'follow';
-    const radius = 7.7;
-    this.targetCamPos.set(
-      Math.sin(this.overviewOrbitYaw) * radius + focusPoint.x * 0.2,
-      6.1,
-      Math.cos(this.overviewOrbitYaw) * radius + focusPoint.z * 0.16
-    );
-    this.targetLookAt.set(focusPoint.x * 0.35, 0, focusPoint.z * 0.35);
+    this.applyOverviewCamera();
+    this.targetLookAt.set(focusPoint.x * 0.22, -0.05, focusPoint.z * 0.22);
   }
 
   public update(dt: number): void {
@@ -179,6 +221,11 @@ export class SceneManager {
     this.camera.aspect = width / height;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(width, height);
+    if (this.cameraMode === 'overview') {
+      this.applyOverviewCamera();
+    } else if (this.cameraMode === 'topdown') {
+      this.setCameraMode('topdown');
+    }
   };
 
   public dispose(): void {
