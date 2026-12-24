@@ -277,6 +277,7 @@ class DeskBattleApp {
     if (this.screen === 'match' && this.lastHud) {
       renderHudView(this.uiRoot, this.lastHud, {
         onToggleTopDown: () => this.game.toggleTopDownCamera(),
+        onResetView: () => this.game.resetCameraView(),
         onRematch: () => {
           if (this.lastHud?.mode === 'solo') {
             this.game.startSoloMatch(

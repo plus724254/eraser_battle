@@ -145,6 +145,9 @@ export class GameController {
         onOrbitDesk: (deltaYaw) => {
           this.sceneManager.rotateOverviewOrbit(deltaYaw);
         },
+        onPanDesk: (dx, dy) => {
+          this.sceneManager.panCameraByScreenDelta(dx, dy);
+        },
       }
     );
 
@@ -620,6 +623,11 @@ export class GameController {
     const next: CameraMode =
       this.sceneManager.getCameraMode() === 'topdown' ? 'overview' : 'topdown';
     this.sceneManager.setCameraMode(next);
+    this.emitHud();
+  }
+
+  public resetCameraView(): void {
+    this.sceneManager.resetView();
     this.emitHud();
   }
 

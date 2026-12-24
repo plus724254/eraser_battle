@@ -27,6 +27,7 @@ export interface InputControllerCallbacks {
   onAimUpdate: (aim: ActiveAimState | null) => void;
   onCommitFlick: (aim: ActiveAimState) => void;
   onOrbitDesk: (deltaYaw: number) => void;
+  onPanDesk: (deltaX: number, deltaY: number) => void;
 }
 
 const MAX_DRAG_DISTANCE = 2.8;
@@ -42,9 +43,10 @@ export class InputController {
   private readonly pointerNdc = new THREE.Vector2();
 
   private enabled = false;
-  private mode: 'none' | 'aiming' | 'orbit' = 'none';
+  private mode: 'none' | 'aiming' | 'orbit' | 'pan' = 'none';
   private activePointerId: number | null = null;
-  private lastOrbitX = 0;
+  private lastPointerX = 0;
+  private lastPointerY = 0;
 
   private lockedHit: {
     playerId: string;
@@ -100,118 +102,141 @@ export class InputController {
   private onPointerDown = (e: PointerEvent): void => {
     if (this.activePointerId !== null) return;
 
-    // 只有滑鼠右鍵才旋轉鏡頭，左鍵與手指觸控專心用來拉弓彈射，絕不亂轉畫面！
+    // 滑鼠右鍵旋轉鏡頭角度
     if (e.pointerType === 'mouse' && e.button === 2) {
       this.activePointerId = e.pointerId;
       this.mode = 'orbit';
-      this.lastOrbitX = e.clientX;
+      this.lastPointerX = e.clientX;
+      this.lastPointerY = e.clientY;
       return;
     }
 
     if (e.button !== 0 && e.pointerType === 'mouse') return;
-    if (!this.enabled) return;
 
-    const controllable = this.callbacks.getControllablePiece();
-    if (!controllable) return;
+    const controllable = this.enabled
+      ? this.callbacks.getControllablePiece()
+      : null;
 
-    this.updatePointerNdc(e);
-    this.raycaster.setFromCamera(this.pointerNdc, this.camera);
+    if (controllable) {
+      this.updatePointerNdc(e);
+      this.raycaster.setFromCamera(this.pointerNdc, this.camera);
 
-    // 1. 先嘗試精準 Raycast 點中 3D 文具模型（保留點中心 vs 點邊角的精準施力點！）
-    const hits = this.raycaster.intersectObject(controllable.meshGroup, true);
-    const validHit = hits.find(
-      (h) => typeof h.object.userData.partIndex === 'number'
-    );
+      // 1. 先嘗試精準 Raycast 點中 3D 文具模型（保留點中心 vs 點邊角的精準施力點！）
+      const hits = this.raycaster.intersectObject(controllable.meshGroup, true);
+      const validHit = hits.find(
+        (h) => typeof h.object.userData.partIndex === 'number'
+      );
 
-    let partIndex = 0;
-    let partKind: StationeryKind = controllable.metrics.resolvedParts[0].spec.kind;
-    let worldHitPoint: THREE.Vector3 | null = null;
+      let partIndex = 0;
+      let partKind: StationeryKind =
+        controllable.metrics.resolvedParts[0].spec.kind;
+      let worldHitPoint: THREE.Vector3 | null = null;
 
-    if (validHit) {
-      partIndex = validHit.object.userData.partIndex as number;
-      partKind = validHit.object.userData.partKind as StationeryKind;
-      worldHitPoint = validHit.point.clone();
-    } else {
-      // 2. 磁吸容錯：若薄直尺或手指點在文具周圍 1.35 單位內，自動吸附到文具上最近的施力點
-      const planePt = this.intersectDeskPlane(e);
-      if (planePt) {
-        const localPlanePt = controllable.meshGroup.worldToLocal(planePt.clone());
-        let bestDist = Infinity;
-        let bestClampedLocal = new THREE.Vector3();
+      if (validHit) {
+        partIndex = validHit.object.userData.partIndex as number;
+        partKind = validHit.object.userData.partKind as StationeryKind;
+        worldHitPoint = validHit.point.clone();
+      } else {
+        // 2. 適度磁吸容錯（不覆蓋整張桌，保留空白處拖動平移視角的空間）
+        const planePt = this.intersectDeskPlane(e);
+        if (planePt) {
+          const localPlanePt = controllable.meshGroup.worldToLocal(
+            planePt.clone()
+          );
+          let bestDist = Infinity;
+          let bestClampedLocal = new THREE.Vector3();
 
-        controllable.metrics.resolvedParts.forEach((rp, idx) => {
-          const dx = localPlanePt.x - rp.comOffset.x;
-          const dz = localPlanePt.z - rp.comOffset.z;
-          const cos = Math.cos(-rp.part.rotationY);
-          const sin = Math.sin(-rp.part.rotationY);
-          const lx = dx * cos - dz * sin;
-          const lz = dx * sin + dz * cos;
+          controllable.metrics.resolvedParts.forEach((rp, idx) => {
+            const dx = localPlanePt.x - rp.comOffset.x;
+            const dz = localPlanePt.z - rp.comOffset.z;
+            const cos = Math.cos(-rp.part.rotationY);
+            const sin = Math.sin(-rp.part.rotationY);
+            const lx = dx * cos - dz * sin;
+            const lz = dx * sin + dz * cos;
 
-          const hx = rp.spec.size.x * 0.5;
-          const hz = rp.spec.size.z * 0.5;
-          const cx = Math.max(-hx, Math.min(hx, lx));
-          const cz = Math.max(-hz, Math.min(hz, lz));
-          const dist = Math.hypot(lx - cx, lz - cz);
+            const hx = rp.spec.size.x * 0.5;
+            const hz = rp.spec.size.z * 0.5;
+            const cx = Math.max(-hx, Math.min(hx, lx));
+            const cz = Math.max(-hz, Math.min(hz, lz));
+            const dist = Math.hypot(lx - cx, lz - cz);
 
-          if (dist < bestDist) {
-            bestDist = dist;
-            partIndex = idx;
-            partKind = rp.spec.kind;
-            // 轉回複合剛體局部座標
-            const wCos = Math.cos(rp.part.rotationY);
-            const wSin = Math.sin(rp.part.rotationY);
-            bestClampedLocal.set(
-              rp.comOffset.x + cx * wCos - cz * wSin,
-              rp.comOffset.y + rp.spec.size.y * 0.3,
-              rp.comOffset.z + cx * wSin + cz * wCos
+            if (dist < bestDist) {
+              bestDist = dist;
+              partIndex = idx;
+              partKind = rp.spec.kind;
+              const wCos = Math.cos(rp.part.rotationY);
+              const wSin = Math.sin(rp.part.rotationY);
+              bestClampedLocal.set(
+                rp.comOffset.x + cx * wCos - cz * wSin,
+                rp.comOffset.y + rp.spec.size.y * 0.3,
+                rp.comOffset.z + cx * wSin + cz * wCos
+              );
+            }
+          });
+
+          const magnetRadius = e.pointerType === 'touch' ? 1.05 : 0.75;
+          if (bestDist <= magnetRadius) {
+            worldHitPoint = controllable.meshGroup.localToWorld(
+              bestClampedLocal.clone()
             );
           }
-        });
-
-        const magnetRadius = e.pointerType === 'touch' ? 1.8 : 1.35;
-        if (bestDist <= magnetRadius) {
-          worldHitPoint = controllable.meshGroup.localToWorld(
-            bestClampedLocal.clone()
-          );
         }
+      }
+
+      if (worldHitPoint) {
+        this.activePointerId = e.pointerId;
+        const localVec = controllable.meshGroup.worldToLocal(
+          worldHitPoint.clone()
+        );
+        const worldComPoint = controllable.meshGroup.position.clone();
+        const rp = controllable.metrics.resolvedParts[partIndex];
+        const edgeFactor = rp
+          ? computeEdgeFactor(
+              { x: localVec.x, y: localVec.y, z: localVec.z },
+              rp.comOffset,
+              rp.spec.size,
+              rp.part.rotationY
+            )
+          : 0.25;
+
+        this.lockedHit = {
+          playerId: controllable.playerId,
+          hitPartIndex: partIndex,
+          hitPartKind: partKind,
+          localPoint: { x: localVec.x, y: localVec.y, z: localVec.z },
+          worldHitPoint,
+          worldComPoint,
+          edgeFactor,
+        };
+        this.mode = 'aiming';
+        this.currentAim = null;
+        return;
       }
     }
 
-    if (!worldHitPoint) return;
-
+    // 點在課桌空白處：按住拖曳即可平移移動視角（手機與電腦皆適用！）
     this.activePointerId = e.pointerId;
-    const localVec = controllable.meshGroup.worldToLocal(worldHitPoint.clone());
-    const worldComPoint = controllable.meshGroup.position.clone();
-    const rp = controllable.metrics.resolvedParts[partIndex];
-    const edgeFactor = rp
-      ? computeEdgeFactor(
-          { x: localVec.x, y: localVec.y, z: localVec.z },
-          rp.comOffset,
-          rp.spec.size,
-          rp.part.rotationY
-        )
-      : 0.25;
-
-    this.lockedHit = {
-      playerId: controllable.playerId,
-      hitPartIndex: partIndex,
-      hitPartKind: partKind,
-      localPoint: { x: localVec.x, y: localVec.y, z: localVec.z },
-      worldHitPoint,
-      worldComPoint,
-      edgeFactor,
-    };
-    this.mode = 'aiming';
-    this.currentAim = null;
+    this.mode = 'pan';
+    this.lastPointerX = e.clientX;
+    this.lastPointerY = e.clientY;
   };
 
   private onPointerMove = (e: PointerEvent): void => {
     if (e.pointerId !== this.activePointerId) return;
 
     if (this.mode === 'orbit') {
-      const dx = e.clientX - this.lastOrbitX;
-      this.lastOrbitX = e.clientX;
+      const dx = e.clientX - this.lastPointerX;
+      this.lastPointerX = e.clientX;
       this.callbacks.onOrbitDesk(-dx * 0.0075);
+      return;
+    }
+
+    if (this.mode === 'pan') {
+      const dx = e.clientX - this.lastPointerX;
+      const dy = e.clientY - this.lastPointerY;
+      this.lastPointerX = e.clientX;
+      this.lastPointerY = e.clientY;
+      this.callbacks.onPanDesk(dx, dy);
       return;
     }
 

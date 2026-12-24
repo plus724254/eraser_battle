@@ -15,6 +15,7 @@ export class SceneManager {
   private readonly targetLookAt = new THREE.Vector3(0, 0, 0.15);
   private readonly currentLookAt = new THREE.Vector3(0, 0, 0.15);
   private overviewOrbitYaw = 0;
+  private readonly panOffset = new THREE.Vector3(0, 0, 0);
 
   private isPortraitViewport(): boolean {
     return this.camera.aspect < 0.85;
@@ -116,12 +117,20 @@ export class SceneManager {
       );
 
       if (portrait) {
-        // 稍微從 -X 偏移 0.02 讓 camera.up 自然對齊：-X（玩家1）在畫面下方、+X（對手）在畫面上方
-        this.targetCamPos.set(-0.04, neededHeight, 0);
+        // 稍微從 -X 偏移 0.04 讓 camera.up 自然對齊：-X（玩家1）在畫面下方、+X（對手）在畫面上方
+        this.targetCamPos.set(
+          -0.04 + this.panOffset.x,
+          neededHeight,
+          this.panOffset.z
+        );
       } else {
-        this.targetCamPos.set(0, neededHeight, 0.04);
+        this.targetCamPos.set(
+          this.panOffset.x,
+          neededHeight,
+          0.04 + this.panOffset.z
+        );
       }
-      this.targetLookAt.set(0, 0, 0);
+      this.targetLookAt.set(this.panOffset.x, 0, this.panOffset.z);
     }
   }
 
@@ -131,9 +140,52 @@ export class SceneManager {
 
   public rotateOverviewOrbit(deltaYaw: number): void {
     this.overviewOrbitYaw += deltaYaw;
-    if (this.cameraMode === 'overview') {
+    if (this.cameraMode === 'overview' || this.cameraMode === 'follow') {
       this.applyOverviewCamera();
     }
+  }
+
+  /**
+   * 依螢幕拖曳像素平滑平移課桌視角（像拖動地圖一樣自然，並限制在課桌安全範圍內）
+   */
+  public panCameraByScreenDelta(deltaX: number, deltaY: number): void {
+    const arena = ARENA_CATALOG[this.arenaId];
+    // 取得攝影機水平右向量與水平前向量
+    const forward = new THREE.Vector3();
+    this.camera.getWorldDirection(forward);
+    forward.y = 0;
+    if (forward.lengthSq() < 0.0001) {
+      forward.set(0, 0, -1);
+    } else {
+      forward.normalize();
+    }
+    const right = new THREE.Vector3()
+      .crossVectors(forward, new THREE.Vector3(0, 1, 0))
+      .normalize();
+
+    const speed = 0.014;
+    this.panOffset.addScaledVector(right, -deltaX * speed);
+    this.panOffset.addScaledVector(forward, deltaY * speed);
+
+    // 限制平移範圍不超出課桌太多
+    const maxX = arena.width * 0.48;
+    const maxZ = arena.depth * 0.55;
+    this.panOffset.x = Math.max(-maxX, Math.min(maxX, this.panOffset.x));
+    this.panOffset.z = Math.max(-maxZ, Math.min(maxZ, this.panOffset.z));
+
+    if (this.cameraMode === 'topdown') {
+      this.setCameraMode('topdown');
+    } else {
+      this.cameraMode = 'overview';
+      this.applyOverviewCamera();
+    }
+  }
+
+  public resetView(): void {
+    this.panOffset.set(0, 0, 0);
+    this.overviewOrbitYaw = 0;
+    this.cameraMode = 'overview';
+    this.applyOverviewCamera();
   }
 
   private applyOverviewCamera(): void {
@@ -159,12 +211,15 @@ export class SceneManager {
     const radius = Math.cos(elev) * dist;
     const height = Math.sin(elev) * dist;
 
+    const baseLookX = (portrait ? -0.55 : 0) + this.panOffset.x;
+    const baseLookZ = this.panOffset.z;
+
     this.targetCamPos.set(
-      Math.sin(totalYaw) * radius + (portrait ? -0.55 : 0),
+      Math.sin(totalYaw) * radius + baseLookX,
       height,
-      Math.cos(totalYaw) * radius
+      Math.cos(totalYaw) * radius + baseLookZ
     );
-    this.targetLookAt.set(portrait ? -0.55 : 0, -0.1, 0);
+    this.targetLookAt.set(baseLookX, -0.1, baseLookZ);
   }
 
   /**

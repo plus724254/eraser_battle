@@ -3,6 +3,7 @@ import { soundFX } from '../game/audio';
 
 export interface HudCallbacks {
   onToggleTopDown: () => void;
+  onResetView: () => void;
   onRematch: () => void;
   onReturnToRoom: () => void;
   onOpenWorkshop: () => void;
@@ -83,13 +84,14 @@ export function renderHudView(
       hud.phase !== 'game_over' && isMyTurn && !hud.aimPreview
         ? `
       <div class="hud-bottom-tip">
-        👆 按住自己的文具往後拉 → 放開彈出！（點邊角可甩尾）
+        👆 按住文具往後拉彈出｜拖曳空白處可移動視角
       </div>
     `
         : ''
     }
 
     <div class="hud-controls-br pointer-auto">
+      <button class="btn btn-paper btn-sm" id="hud-reset-btn">🎯 回正</button>
       <button class="btn btn-paper btn-sm" id="hud-cam-btn">
         ${hud.cameraMode === 'topdown' ? '🎥 斜視' : '🗺️ 俯視'}
       </button>
@@ -138,6 +140,9 @@ export function renderHudView(
     }
   `;
 
+  container
+    .querySelector('#hud-reset-btn')
+    ?.addEventListener('click', callbacks.onResetView);
   container
     .querySelector('#hud-cam-btn')
     ?.addEventListener('click', callbacks.onToggleTopDown);
